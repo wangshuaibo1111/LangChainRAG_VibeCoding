@@ -28,6 +28,10 @@ data/exports/*
 *.swp
 *.swo
 
+# Claude Code (temporary local files)
+.claude/.quality-gate/
+.claude/settings.local.json
+
 # OS
 .DS_Store
 Thumbs.db

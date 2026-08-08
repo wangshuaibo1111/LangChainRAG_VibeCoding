@@ -51,6 +51,10 @@ app.add_middleware(
 # Gzip compression
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
+# Rate limiting
+from app.middleware.rate_limit import rate_limit_middleware
+app.middleware("http")(rate_limit_middleware)
+
 # ── Routes ─────────────────────────────────────────────────────────
 from app.api.auth import router as auth_router
 from app.api.documents import router as documents_router

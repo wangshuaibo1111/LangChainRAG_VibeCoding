@@ -97,6 +97,7 @@ async def query_rag(
 
     When knowledge base documents are found, uses RAG prompt with citations.
     When no documents are retrieved, falls back to general chat mode.
+    When MOCK_LLM=true env var is set, returns fake responses instantly (for stress testing).
 
     Args:
         question: User's question
@@ -105,6 +106,21 @@ async def query_rag(
     Returns:
         (answer_text, list_of_citations)
     """
+    import os
+    if os.environ.get("MOCK_LLM", "").lower() in ("true", "1", "yes"):
+        answer = (
+            f"根据知识库信息，关于「{question[:30]}」的问题，"
+            f"相关商品信息如下：该商品在我们的知识库中有详细记录 [ref:0]。"
+            f"价格和规格参数与知识库中记录一致，建议参考具体商品页面获取最新信息。"
+        )
+        citations = [{
+            "chunk_id": "doc_1_chunk_0",
+            "document_name": "products.csv",
+            "content_preview": "商品数据（mock mode）...",
+            "score": 0.85,
+        }]
+        return answer, citations
+
     # 1. Retrieve relevant documents
     docs = retrieve_documents(question)
 
