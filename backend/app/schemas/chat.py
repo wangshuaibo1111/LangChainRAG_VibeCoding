@@ -1,0 +1,25 @@
+"""Chat schemas."""
+from pydantic import BaseModel, Field
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class ChatCitation(BaseModel):
+    chunk_id: str
+    document_name: str
+    content_preview: str
+    score: float
+
+
+class ChatResponse(BaseModel):
+    conversation_id: int
+    message_id: int
+    content: str
+    citations: list[ChatCitation] = []
+
+
+class FeedbackRequest(BaseModel):
+    message_id: int
+    rating: str  # "helpful" | "not_helpful"
