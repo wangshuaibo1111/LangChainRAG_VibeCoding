@@ -23,14 +23,15 @@ export default function ChatWindow() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, streamingContent])
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, images: string[]) => {
     if (!currentConversationId) return
 
+    const displayText = text || '[image]'
     const userMsg: MessageItem = {
       id: Date.now(),
       conversation_id: currentConversationId,
       role: 'user',
-      content: text,
+      content: images.length > 0 ? `${displayText} ${'[image]'.repeat(images.length)}` : displayText,
       citations: null,
       created_at: new Date().toISOString(),
     }
@@ -41,6 +42,7 @@ export default function ChatWindow() {
     await sendMessage(
       currentConversationId,
       text,
+      images,
       (chunk) => appendStreamContent(chunk),
       (fullContent, citations) => {
         addMessage({

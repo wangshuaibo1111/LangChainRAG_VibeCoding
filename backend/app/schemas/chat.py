@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=5000)
+    images: list[str] = []  # base64 encoded images (optional)
 
 
 class ChatCitation(BaseModel):

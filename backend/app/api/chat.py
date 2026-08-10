@@ -102,8 +102,8 @@ async def chat(
         role = "用户" if msg.role == "user" else "助手"
         history_text += f"{role}: {msg.content}\n"
 
-    # Check semantic cache
-    cached = check_semantic_cache(request.message)
+    # Check semantic cache (text-only, skip if images attached)
+    cached = None if request.images else check_semantic_cache(request.message)
 
     # Auto-generate title for new conversations
     if conversation.title == "新对话" or not conversation.title.strip():
@@ -137,7 +137,7 @@ async def chat(
 
         # Real-time RAG
         try:
-            answer, citations = await query_rag(request.message, history_text)
+            answer, citations = await query_rag(request.message, history_text, images=request.images)
 
             # Save assistant message
             from app.database import async_session_factory as asf

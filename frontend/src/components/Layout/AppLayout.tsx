@@ -30,7 +30,7 @@ export default function AppLayout() {
       getMe()
         .then((u) => {
           setUser(u)
-          useChatStore.getState().reset()
+          // Don't reset chat state on page refresh — only on login/logout
         })
         .catch(() => {
           logout()

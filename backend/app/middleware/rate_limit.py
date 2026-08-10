@@ -55,7 +55,14 @@ def _clean_window(key: str, window_sec: float):
 
 
 async def rate_limit_middleware(request: Request, call_next):
-    """FastAPI middleware: enforce rate limits."""
+    """FastAPI middleware: enforce rate limits.
+
+    Set STRESS_TEST=true to bypass all limits.
+    """
+    import os
+    if os.environ.get("STRESS_TEST", "").lower() in ("true", "1", "yes"):
+        return await call_next(request)
+
     path = request.url.path
 
     # Skip non-API routes and health check

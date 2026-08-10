@@ -121,7 +121,44 @@ def upload_documents():
         print(f"FAILED: {r.status_code}")
 
 
+def cleanup():
+    """Delete all test documents after stress testing."""
+    print("=" * 50)
+    print("  Stress Test Cleanup")
+    print("=" * 50)
+    ensure_server_running()
+
+    r = httpx.post(f"{BASE_URL}/api/auth/login", json={
+        "username": "admin", "password": "123456789"
+    })
+    if r.status_code != 200:
+        print("Failed to login as admin")
+        return
+    token = r.json()["access_token"]
+
+    # Get all documents
+    r = httpx.get(f"{BASE_URL}/api/documents?page_size=500", headers={
+        "Authorization": f"Bearer {token}"
+    })
+    items = r.json().get("items", [])
+    deleted = 0
+    for item in items:
+        name = item["filename"].lower()
+        if "test" in name or "stress" in name:
+            httpx.delete(f"{BASE_URL}/api/documents/{item['id']}",
+                         headers={"Authorization": f"Bearer {token}"})
+            deleted += 1
+            print(f"  Deleted: {item['filename']} (id={item['id']})")
+
+    print(f"\nCleanup complete: {deleted} test documents removed")
+
+
 def main():
+    import sys
+    if "--cleanup" in sys.argv:
+        cleanup()
+        return
+
     print("=" * 50)
     print("  Stress Test Preparation")
     print("=" * 50)
@@ -131,6 +168,7 @@ def main():
     print("\n[DONE] Ready for stress testing!")
     print(f"       {NUM_USERS} users registered, knowledge base loaded")
     print("       Run: locust -f locustfile.py")
+    print("       After test, run: python prepare.py --cleanup")
 
 
 if __name__ == "__main__":

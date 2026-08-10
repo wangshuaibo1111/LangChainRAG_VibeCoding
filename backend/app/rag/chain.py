@@ -1,15 +1,15 @@
-"""RAG Chain using LCEL — query + retrieval + generation."""
-import json
+"""RAG Chain — text + multimodal (image) support."""
+import os
 import re
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from langchain_community.chat_models.tongyi import ChatTongyi
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import settings
 from app.rag.retriever import retrieve_documents
 
 
-# ── Prompt Template ────────────────────────────────────────────────
+# ── Prompt Templates ─────────────────────────────────
 
 RAG_SYSTEM_PROMPT = """你是一个专业的电商商品知识库问答助手。请按以下规则回答：
 
@@ -17,7 +17,8 @@ RAG_SYSTEM_PROMPT = """你是一个专业的电商商品知识库问答助手。
 2. 如果知识库中有相关信息，回答时在文中使用 [ref:X] 标注所引用的知识库片段（X 是引用编号）
 3. 如果知识库中没有相关信息，直接用自己的知识回答，不要提及"知识库中没有"
 4. 回答结构要清晰、条理分明，方便用户阅读
-5. 对于非商品类问题（如询问你的能力、技术原理、自我介绍等），直接用自己的知识回答"""
+5. 对于非商品类问题（如询问你的能力、技术原理、自我介绍等），直接用自己的知识回答
+6. 如果用户提供了图片，请仔细查看图片内容并结合问题进行回答"""
 
 RAG_USER_PROMPT = """## 知识库参考内容
 {context}
@@ -30,14 +31,14 @@ RAG_USER_PROMPT = """## 知识库参考内容
 
 请基于以上知识库内容回答问题，并在回答中使用 [ref:编号] 标注引用来源。"""
 
-# Fallback prompt when no KB documents are retrieved
-GENERAL_SYSTEM_PROMPT = """你是一个电商客服助手，同时也是一个通用AI助手。你可以：
+GENERAL_SYSTEM_PROMPT = """你是一个电商客服助手，也是一个通用多模态AI助手。你可以：
 
 1. 回答关于电商、商品、购物相关的问题
-2. 回答用户关于你自身的问题（如你是什么模型、你的能力等）
-3. 进行日常对话
+2. 查看和理解用户上传的图片（商品图、截图等）
+3. 回答用户关于你自身的问题（如你是什么模型、你的能力等）
+4. 进行日常对话
 
-请友好、简洁地回答用户的问题。"""
+请友好、简洁、准确地回答用户的问题。"""
 
 GENERAL_USER_PROMPT = """## 历史对话
 {history}
@@ -48,25 +49,20 @@ GENERAL_USER_PROMPT = """## 历史对话
 请直接回答用户的问题。"""
 
 
+# ── Helpers ──────────────────────────────────────────
+
 def format_docs(docs: list[dict]) -> str:
-    """Format retrieved documents for the prompt context."""
     parts = []
     for i, doc in enumerate(docs):
         meta = doc.get("metadata", {})
-        doc_name = meta.get("document_name", "未知文档")
+        doc_name = meta.get("document_name", "?")
         score = doc.get("score", 0)
         content = doc.get("content", "")
-        parts.append(
-            f"[ref:{i}] 【来源: {doc_name} | 相关度: {score:.2f}】\n{content}"
-        )
+        parts.append(f"[ref:{i}] [source: {doc_name} | relevance: {score:.2f}]\n{content}")
     return "\n\n---\n\n".join(parts)
 
 
 def extract_citations(answer: str, retrieved_docs: list[dict]) -> list[dict]:
-    """Extract citation metadata from the answer.
-
-    Searches for [ref:X] patterns and maps them back to retrieved documents.
-    """
     used_indices: set[int] = set()
     matches = re.findall(r"\[ref:(\d+)\]", answer)
     citations = []
@@ -80,86 +76,128 @@ def extract_citations(answer: str, retrieved_docs: list[dict]) -> list[dict]:
             meta = doc.get("metadata", {})
             citations.append({
                 "chunk_id": meta.get("chunk_id", f"ref_{idx}"),
-                "document_name": meta.get("document_name", "未知"),
+                "document_name": meta.get("document_name", "?"),
                 "content_preview": doc.get("content", "")[:200],
                 "score": round(doc.get("score", 0), 4),
             })
     return citations
 
 
-# ── RAG Query ──────────────────────────────────────────────────────
-
-async def query_rag(
-    question: str,
-    history_text: str = "",
-) -> tuple[str, list[dict]]:
-    """Run full RAG pipeline and return (answer, citations).
-
-    When knowledge base documents are found, uses RAG prompt with citations.
-    When no documents are retrieved, falls back to general chat mode.
-    When MOCK_LLM=true env var is set, returns fake responses instantly (for stress testing).
+def _get_llm(multimodal: bool = False):
+    """Create ChatTongyi LLM instance.
 
     Args:
-        question: User's question
-        history_text: Formatted conversation history
-
-    Returns:
-        (answer_text, list_of_citations)
+        multimodal: If True, use vision model (qwen-vl-plus).
+                    If False, use text model (qwen-plus).
     """
-    import os
-    if os.environ.get("MOCK_LLM", "").lower() in ("true", "1", "yes"):
-        answer = (
-            f"根据知识库信息，关于「{question[:30]}」的问题，"
-            f"相关商品信息如下：该商品在我们的知识库中有详细记录 [ref:0]。"
-            f"价格和规格参数与知识库中记录一致，建议参考具体商品页面获取最新信息。"
-        )
-        citations = [{
-            "chunk_id": "doc_1_chunk_0",
-            "document_name": "products.csv",
-            "content_preview": "商品数据（mock mode）...",
-            "score": 0.85,
-        }]
-        return answer, citations
-
-    # 1. Retrieve relevant documents
-    docs = retrieve_documents(question)
-
-    # 2. LLM
-    llm = ChatTongyi(
-        model=settings.llm_model,
+    from langchain_community.chat_models.tongyi import ChatTongyi
+    model = settings.llm_model if multimodal else "qwen-plus"
+    return ChatTongyi(
+        model=model,
         temperature=0.3,
         dashscope_api_key=settings.dashscope_api_key,
     )
 
-    # 3. Only use RAG mode if top doc has decent relevance (score >= 0.5)
+
+async def _generate_multimodal(
+    system_prompt: str,
+    user_text: str,
+    images: list[str],
+) -> str:
+    """Generate answer with images using DashScope multimodal API directly."""
+    import dashscope
+    from http import HTTPStatus
+
+    # Build multimodal content blocks
+    contents = [{"text": user_text}]
+    for img in images:
+        if img.startswith("data:") or img.startswith("http"):
+            contents.append({"image": img})
+        else:
+            contents.append({"image": f"data:image/jpeg;base64,{img}"})
+
+    messages = [
+        {"role": "system", "content": [{"text": system_prompt}]},
+        {"role": "user", "content": contents},
+    ]
+
+    response = dashscope.Generation.call(
+        model=settings.llm_model,
+        messages=messages,
+        api_key=settings.dashscope_api_key,
+        result_format="message",
+    )
+
+    if response.status_code == HTTPStatus.OK:
+        return response.output.choices[0].message.content
+    else:
+        raise RuntimeError(f"DashScope error: {response.code} {response.message}")
+
+
+# ── Main Query ───────────────────────────────────────
+
+async def query_rag(
+    question: str,
+    history_text: str = "",
+    images: list[str] | None = None,
+) -> tuple[str, list[dict]]:
+    """Run RAG pipeline. Supports text + optional images."""
+
+    # -- Mock mode --
+    if os.environ.get("MOCK_LLM", "").lower() in ("true", "1", "yes"):
+        answer = (
+            f"According to the knowledge base, regarding '{question[:30]}', "
+            f"the product info is documented [ref:0]. "
+            + ("Image content analyzed. " if images else "")
+            + "Please refer to the product page for latest details."
+        )
+        return answer, [{
+            "chunk_id": "doc_1_chunk_0",
+            "document_name": "products.csv",
+            "content_preview": "Product data (mock mode)...",
+            "score": 0.85,
+        }]
+
+    # 1. Retrieve
+    docs = retrieve_documents(question)
+
+    # 2. Choose prompt
     has_relevant_docs = docs and docs[0]["score"] >= 0.5
     if has_relevant_docs:
-        # RAG mode — knowledge base found relevant docs
-        prompt = ChatPromptTemplate.from_messages([
-            ("system", RAG_SYSTEM_PROMPT),
-            ("user", RAG_USER_PROMPT),
-        ])
-        chain = prompt | llm | StrOutputParser()
-        answer = await chain.ainvoke({
-            "context": format_docs(docs),
-            "question": question,
-            "history": history_text or "（无历史对话）",
-        })
-        citations = extract_citations(answer, docs)
+        system_prompt = RAG_SYSTEM_PROMPT
+        user_text = RAG_USER_PROMPT.format(
+            context=format_docs(docs),
+            question=question,
+            history=history_text or "(no history)",
+        )
     else:
-        # General fallback — no KB docs, let LLM answer freely
+        system_prompt = GENERAL_SYSTEM_PROMPT
+        user_text = GENERAL_USER_PROMPT.format(
+            question=question,
+            history=history_text or "(no history)",
+        )
+
+    # 3. Generate
+    if images:
+        # Multimodal: use DashScope SDK directly
+        answer = await _generate_multimodal(system_prompt, user_text, images)
+        citations = extract_citations(answer, docs) if has_relevant_docs else []
+    else:
+        # Text-only: use text model (qwen-plus) via ChatPromptTemplate
+        llm = _get_llm(multimodal=False)
         prompt = ChatPromptTemplate.from_messages([
-            ("system", GENERAL_SYSTEM_PROMPT),
-            ("user", GENERAL_USER_PROMPT),
+            ("system", system_prompt),
+            ("user", user_text),
         ])
         chain = prompt | llm | StrOutputParser()
         answer = await chain.ainvoke({
+            "context": format_docs(docs) if has_relevant_docs else "(empty)",
             "question": question,
-            "history": history_text or "（无历史对话）",
+            "history": history_text or "(no history)",
         })
-        citations = []
+        citations = extract_citations(answer, docs) if has_relevant_docs else []
 
-    # Strip [ref:X] markers from user-facing text (citations already extracted)
+    # 4. Post-process
     answer = re.sub(r"\[ref:\d+\]", "", answer).strip()
     answer = re.sub(r" {2,}", " ", answer)
 

@@ -21,7 +21,7 @@ from locust import HttpUser, task, between, events
 from locust.exception import StopUser
 
 
-# ── Mock setup (must happen before tests start) ────────────────────
+# ── Mock setup + Auto-cleanup ──────────────────────────────────────
 
 @events.init.add_listener
 def setup_mocks(environment, **kwargs):
@@ -38,6 +38,50 @@ def setup_mocks(environment, **kwargs):
             print("=" * 50 + "\n")
         except ImportError:
             print("[WARN] Could not import mock_dashscope — using real API")
+
+
+@events.quitting.add_listener
+def auto_cleanup(environment, **kwargs):
+    """Automatically delete test documents after stress test ends."""
+    import os, httpx
+    print("\n" + "=" * 50)
+    print("  Auto-cleanup: removing test documents...")
+    print("=" * 50)
+
+    try:
+        # Login as admin
+        r = httpx.post(
+            f"{environment.host}/api/auth/login",
+            json={"username": "admin", "password": "123456789"},
+            timeout=10,
+        )
+        if r.status_code != 200:
+            print(f"  [cleanup] Admin login failed: {r.status_code}")
+            return
+        token = r.json()["access_token"]
+
+        # Find and delete test files
+        r = httpx.get(
+            f"{environment.host}/api/documents?page_size=500",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        items = r.json().get("items", [])
+        deleted = 0
+        for item in items:
+            name = item["filename"].lower()
+            if "stress_test" in name or "test" in name:
+                httpx.delete(
+                    f"{environment.host}/api/documents/{item['id']}",
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=10,
+                )
+                deleted += 1
+                print(f"  [cleanup] Deleted: {item['filename']}")
+
+        print(f"  [cleanup] Done: {deleted} test files removed")
+    except Exception as e:
+        print(f"  [cleanup] Failed: {e}")
 
 
 # ── Test user pool ────────────────────────────────────────────────
@@ -169,7 +213,7 @@ class RAGUser(HttpUser):
         # Upload a tiny CSV
         files = {
             "file": (
-                "test.csv",
+                "stress_test_temp.csv",
                 "name,price\nItemX,100\n",
                 "text/csv",
             )

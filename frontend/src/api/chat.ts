@@ -5,6 +5,7 @@ import { getAccessToken } from '../utils/tokenStorage'
 export async function sendMessage(
   conversationId: number,
   message: string,
+  images: string[] = [],
   onChunk: (text: string) => void,
   onDone: (fullContent: string, citations: Citation[]) => void,
   onError: (err: Error) => void
@@ -16,7 +17,7 @@ export async function sendMessage(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, images }),
   })
 
   if (!response.ok) {
