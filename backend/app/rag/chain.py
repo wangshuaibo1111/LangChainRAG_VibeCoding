@@ -55,8 +55,8 @@ def format_docs(docs: list[dict]) -> str:
     parts = []
     for i, doc in enumerate(docs):
         meta = doc.get("metadata", {})
-        doc_name = meta.get("document_name", "?")
-        score = doc.get("score", 0)
+        doc_name = meta.get("document_name", "未知文档")
+        score = doc.get("score", 0) or 0
         content = doc.get("content", "")
         parts.append(f"[ref:{i}] [source: {doc_name} | relevance: {score:.2f}]\n{content}")
     return "\n\n---\n\n".join(parts)
@@ -162,7 +162,10 @@ async def query_rag(
     docs = retrieve_documents(question)
 
     # 2. Choose prompt
-    has_relevant_docs = docs and docs[0]["score"] >= 0.5
+    # 融合结果里任一 chunk 相关度达标即走 RAG（docs 已按 RRF 排序，
+    # 取最高分而非仅看第一名，纯关键词命中的 chunk 分数来自归一化 RRF）
+    best_score = max((d.get("score") or 0.0 for d in docs), default=0.0)
+    has_relevant_docs = best_score >= settings.similarity_threshold
     if has_relevant_docs:
         system_prompt = RAG_SYSTEM_PROMPT
         user_text = RAG_USER_PROMPT.format(

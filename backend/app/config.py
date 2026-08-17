@@ -46,10 +46,11 @@ class Settings(BaseSettings):
     # RAG
     chunk_size: int = 500
     chunk_overlap: int = 50
-    retrieval_top_k: int = 10
+    retrieval_top_k: int = 10  # 每条检索路的候选数（稠密/BM25 各取 top-N 再融合）
     final_top_k: int = 4
     semantic_cache_threshold: float = 0.95
-    similarity_threshold: float = 0.3
+    similarity_threshold: float = 0.5  # 相关度阈值：低于则不走 RAG，回退通用对话
+    rrf_k: int = 60  # RRF 融合常数：score(doc) = Σ 1/(k + rank)
 
     # Admin
     admin_username: str = "admin"

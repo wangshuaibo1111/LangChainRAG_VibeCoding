@@ -77,9 +77,14 @@ def delete_documents(document_id: int) -> None:
 
 
 def search_similar(
-    query: str, top_k: int | None = None
+    query: str, top_k: int | None = None, apply_threshold: bool = True
 ) -> list[tuple[str, dict, float]]:
     """Search for similar chunks.
+
+    Args:
+        apply_threshold: 是否过滤相似度低于阈值的 chunk。混合检索时传 False，
+            把阈值判定留给 RRF 融合后的上层逻辑（否则纯 BM25 命中的
+            chunk 永远进不了候选集）。
 
     Returns: list of (content, metadata, similarity_score)
     """
@@ -100,17 +105,26 @@ def search_similar(
             distance = results["distances"][0][i] if results["distances"] else 1.0
             # ChromaDB cosine distance → similarity (1 - distance)
             similarity = 1.0 - distance
-            if similarity >= settings.similarity_threshold:
-                out.append((content, metadata, similarity))
+            if apply_threshold and similarity < settings.similarity_threshold:
+                continue
+            out.append((content, metadata, similarity))
     return out
 
 
-def get_all_texts() -> list[str]:
-    """Get all document texts (for BM25 indexing)."""
+def get_all_chunks() -> list[dict]:
+    """Get all chunks with metadata (for BM25 indexing).
+
+    Returns: [{"content": str, "metadata": dict}, ...]
+    """
     collection = get_collection()
     try:
-        results = collection.get()
-        return results.get("documents", []) or []
+        results = collection.get(include=["documents", "metadatas"])
+        documents = results.get("documents") or []
+        metadatas = results.get("metadatas") or []
+        return [
+            {"content": documents[i], "metadata": metadatas[i]}
+            for i in range(len(documents))
+        ]
     except Exception:
         return []
 

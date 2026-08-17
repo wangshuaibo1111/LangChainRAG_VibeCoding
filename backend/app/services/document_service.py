@@ -10,6 +10,7 @@ from app.models import Document, DocumentStatus, User
 from app.utils.file_parser import parse_file
 from app.utils.text_splitter import split_text
 from app.rag.vector_store import add_documents, delete_documents, get_chunk_count
+from app.rag.retriever import invalidate_bm25_cache
 
 
 async def upload_document(
@@ -81,6 +82,7 @@ async def process_document(db: AsyncSession, document_id: int) -> None:
 
         # Step 3: Embed & Store
         add_documents(chunks)
+        invalidate_bm25_cache()  # 新 chunk 入库，BM25 索引下次查询时重建
 
         # Step 4: Mark as ready
         doc.status = DocumentStatus.ready
@@ -135,6 +137,7 @@ async def delete_document(db: AsyncSession, document_id: int) -> None:
 
     # Delete vectors
     delete_documents(document_id)
+    invalidate_bm25_cache()  # chunk 已删除，BM25 索引下次查询时重建
 
     # Delete DB record
     await db.delete(doc)

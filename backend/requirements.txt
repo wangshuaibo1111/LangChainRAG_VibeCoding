@@ -39,3 +39,6 @@ markdown-it-py==3.0.0
 cachetools==5.5.0
 httpx==0.28.1
 aiofiles==24.1.0
+
+# Text Processing (BM25 中文分词)
+jieba==0.42.1
