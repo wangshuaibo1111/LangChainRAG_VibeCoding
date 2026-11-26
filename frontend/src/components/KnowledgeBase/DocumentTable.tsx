@@ -1,4 +1,4 @@
-import { Table, Tag, Button, Popconfirm, Space, Tooltip } from 'antd'
+import { Table, Tag, Button, Popconfirm, Space } from 'antd'
 import { DeleteOutlined, FileOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { deleteDocument, type DocumentItem } from '../../api/documents'
@@ -39,7 +39,7 @@ export default function DocumentTable({
       title: '文件名',
       dataIndex: 'filename',
       key: 'filename',
-      render: (name: string, record: DocumentItem) => (
+      render: (name: string) => (
         <Space>
           <FileOutlined />
           <span>{name}</span>
@@ -68,6 +68,32 @@ export default function DocumentTable({
       render: (s: string) => {
         const cfg = STATUS_MAP[s] || { color: 'default', label: s }
         return <Tag color={cfg.color}>{cfg.label}</Tag>
+      },
+    },
+    {
+      title: '版本 / 启用',
+      key: 'version',
+      width: 190,
+      render: (_: unknown, record: DocumentItem) => (
+        <Space size={4}>
+          <Tag color="blue">
+            {record.doc_type || 'general'} / {record.version || 'v1'}
+          </Tag>
+          {record.is_active === false && <Tag>停用</Tag>}
+        </Space>
+      ),
+    },
+    {
+      title: '生效时间',
+      key: 'effective',
+      width: 200,
+      render: (_: unknown, record: DocumentItem) => {
+        if (!record.effective_from) return '—'
+        const from = dayjs(record.effective_from).format('YYYY-MM-DD')
+        const to = record.effective_to
+          ? dayjs(record.effective_to).format('YYYY-MM-DD')
+          : '长期'
+        return `${from} ~ ${to}`
       },
     },
     {
@@ -112,6 +138,7 @@ export default function DocumentTable({
       dataSource={documents}
       rowKey="id"
       loading={loading}
+      scroll={{ x: 1300 }}
       pagination={{
         current: page,
         total,

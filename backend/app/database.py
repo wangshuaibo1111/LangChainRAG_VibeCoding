@@ -76,7 +76,41 @@ async def get_db() -> AsyncSession:
         raise last_error
 
 
+# Columns added after the initial schema. create_all() does not alter
+# existing SQLite tables, so apply lightweight migrations on startup.
+_SCHEMA_MIGRATIONS: dict[str, dict[str, str]] = {
+    "messages": {
+        "is_rejected": "BOOLEAN NOT NULL DEFAULT 0",
+        "blocked": "BOOLEAN NOT NULL DEFAULT 0",
+        "unsafe": "BOOLEAN NOT NULL DEFAULT 0",
+        "latency_ms": "INTEGER",
+        "token_usage": "JSON",
+    },
+    "documents": {
+        "doc_type": "VARCHAR(50) NOT NULL DEFAULT 'general'",
+        "version": "VARCHAR(50) NOT NULL DEFAULT 'v1'",
+        "effective_from": "DATETIME",
+        "effective_to": "DATETIME",
+        "is_active": "BOOLEAN NOT NULL DEFAULT 1",
+    },
+}
+
+
+async def migrate_db() -> None:
+    """Add missing columns without dropping existing data."""
+    async with engine.begin() as conn:
+        for table, columns in _SCHEMA_MIGRATIONS.items():
+            result = await conn.exec_driver_sql(f"PRAGMA table_info({table})")
+            existing = {row[1] for row in result.fetchall()}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    await conn.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"
+                    )
+
+
 async def init_db():
-    """Create all tables on startup."""
+    """Create all tables on startup and apply lightweight migrations."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await migrate_db()

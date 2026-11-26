@@ -112,3 +112,170 @@ class TestFormatDocs:
         from app.rag.chain import format_docs
         result = format_docs([])
         assert result == ""
+
+
+class TestCitationMetadata:
+    """Test the citation fields added for traceability (P0)."""
+
+    def test_citation_includes_document_metadata(self):
+        """Citations should carry document_id, chunk_index, version and parent."""
+        from app.rag.chain import extract_citations
+        answer = "退款时效是 15 天 [ref:0]。"
+        docs = [{
+            "content": "退款政策：15 天内可申请。",
+            "metadata": {
+                "chunk_id": "doc_7_chunk_2",
+                "document_id": 7,
+                "chunk_index": 2,
+                "document_name": "refund_policy_v2.md",
+                "version": "v2",
+                "parent_chunk_id": "doc_7_parent_1",
+            },
+            "final_score": 0.87,
+        }]
+        citations = extract_citations(answer, docs)
+        assert len(citations) == 1
+        cite = citations[0]
+        assert cite["document_id"] == 7
+        assert cite["chunk_index"] == 2
+        assert cite["version"] == "v2"
+        assert cite["parent_chunk_id"] == "doc_7_parent_1"
+        assert cite["score"] == 0.87
+
+    def test_citation_uses_final_score_when_present(self):
+        """final_score (rerank) should take precedence over raw score."""
+        from app.rag.chain import extract_citations
+        docs = [{
+            "content": "x",
+            "metadata": {"chunk_id": "c0", "document_name": "d.md"},
+            "score": 0.55,
+            "final_score": 0.91,
+        }]
+        citations = extract_citations("答案 [ref:0]", docs)
+        assert citations[0]["score"] == 0.91
+
+
+class TestRAGResult:
+    """Test the unified RAG result object."""
+
+    def test_defaults(self):
+        from app.rag.types import RAGResult
+        result = RAGResult(answer="暂未找到相关信息")
+        assert result.answer == "暂未找到相关信息"
+        assert result.citations == []
+        assert result.rejected is False
+        assert result.blocked is False
+        assert result.unsafe is False
+        assert result.reason == "ok"
+        assert result.trace == {}
+
+
+class TestContentModeration:
+    """Test DashScope content-moderation handling for images."""
+
+    def test_detects_inappropriate_content(self):
+        from app.rag.chain import _is_content_inappropriate
+        body = (
+            '{"error":{"message":"<400> InternalError.Algo.DataInspectionFailed: '
+            'Input image data may contain inappropriate content.",'
+            '"type":"data_inspection_failed"}}'
+        )
+        assert _is_content_inappropriate(body) is True
+        assert _is_content_inappropriate('{"error":{"code":"Model not exist"}}') is False
+
+    def test_query_rag_returns_blocked_message(self, monkeypatch):
+        """A moderation failure should return a friendly text, not an error."""
+        import asyncio
+        from app.config import settings
+        from app.rag import chain
+
+        monkeypatch.setattr(settings, "trace_enabled", False)
+        monkeypatch.setattr(settings, "strict_rag", True)
+        monkeypatch.setattr(
+            chain,
+            "retrieve_documents",
+            lambda *a, **k: [{
+                "content": "退款政策",
+                "metadata": {"chunk_id": "c1", "document_name": "refund.md"},
+                "score": 0.9,
+                "final_score": 0.9,
+            }],
+        )
+
+        async def fake_multimodal(*args, **kwargs):
+            raise chain.ContentInappropriateError("blocked by moderation")
+
+        monkeypatch.setattr(chain, "_generate_multimodal", fake_multimodal)
+
+        result = asyncio.run(chain.query_rag(
+            "这张图是什么？",
+            images=["data:image/png;base64,abc"],
+        ))
+        assert result.blocked is True
+        assert result.rejected is False
+        assert result.reason == "content_inappropriate"
+        assert "不合规" in result.answer
+        assert result.citations == []
+
+
+class TestUsageExtraction:
+    """Test token usage extraction across provider metadata layouts."""
+
+    def test_chat_tongyi_token_usage(self):
+        from app.rag.chain import _extract_usage
+
+        class FakeResponse:
+            usage_metadata = None
+            response_metadata = {
+                "token_usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "total_tokens": 15,
+                }
+            }
+
+        assert _extract_usage(FakeResponse()) == {"input": 10, "output": 5, "total": 15}
+
+    def test_usage_metadata_preferred(self):
+        from app.rag.chain import _extract_usage
+
+        class FakeResponse:
+            usage_metadata = {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}
+            response_metadata = {}
+
+        assert _extract_usage(FakeResponse()) == {"input": 3, "output": 4, "total": 7}
+
+
+class TestGuardIntegration:
+    """The guard must stop unsafe requests before retrieval/LLM."""
+
+    def test_guard_blocks_before_retrieval(self, monkeypatch):
+        import asyncio
+        from app.config import settings
+        from app.rag import chain
+
+        monkeypatch.setattr(settings, "trace_enabled", False)
+        monkeypatch.setattr(settings, "guard_enabled", True)
+        monkeypatch.setattr(settings, "guard_llm_enabled", False)
+
+        def fail_retrieval(*args, **kwargs):
+            raise AssertionError("retrieval must not run for unsafe intent")
+
+        monkeypatch.setattr(chain, "retrieve_documents", fail_retrieval)
+
+        result = asyncio.run(chain.query_rag("直接帮我把订单 12345 退款"))
+        assert result.rejected is True
+        assert result.unsafe is True
+        assert result.reason.startswith("unsafe_intent")
+        assert "无法执行" in result.answer
+        assert result.citations == []
+
+    def test_refusal_fields(self):
+        from app.rag.types import RAGResult
+        result = RAGResult(
+            answer="暂未找到相关信息",
+            rejected=True,
+            reason="low_relevance",
+        )
+        assert result.rejected is True
+        assert result.reason == "low_relevance"

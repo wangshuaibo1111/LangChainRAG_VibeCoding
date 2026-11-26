@@ -16,12 +16,21 @@ export interface MessageItem {
   role: string
   content: string
   citations: Citation[] | null
+  is_rejected?: boolean
+  blocked?: boolean
+  unsafe?: boolean
+  latency_ms?: number | null
+  token_usage?: Record<string, number | null> | null
   created_at: string
 }
 
 export interface Citation {
   chunk_id: string
+  document_id?: number | null
+  chunk_index?: number | null
   document_name: string
+  version?: string | null
+  parent_chunk_id?: string | null
   content_preview: string
   score: number
 }

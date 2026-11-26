@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { Input, Button, Image, Space } from 'antd'
+import { Input, Button, Image } from 'antd'
 import { SendOutlined, PictureOutlined, CloseOutlined } from '@ant-design/icons'
 
 interface ChatInputProps {

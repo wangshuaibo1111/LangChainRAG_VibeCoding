@@ -11,6 +11,11 @@ class DocumentOut(BaseModel):
     status: str
     chunk_count: int
     error_message: str | None = None
+    doc_type: str = "general"
+    version: str = "v1"
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
+    is_active: bool = True
     uploaded_by: int
     created_at: datetime
     updated_at: datetime

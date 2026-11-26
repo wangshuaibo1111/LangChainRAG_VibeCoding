@@ -27,6 +27,11 @@ class MessageOut(BaseModel):
     role: str
     content: str
     citations: list[dict] | None = None
+    is_rejected: bool = False
+    blocked: bool = False
+    unsafe: bool = False
+    latency_ms: int | None = None
+    token_usage: dict | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

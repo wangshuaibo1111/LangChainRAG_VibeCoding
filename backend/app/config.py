@@ -12,7 +12,9 @@ class Settings(BaseSettings):
 
     # DashScope
     dashscope_api_key: str = "sk-your-api-key-here"
-    llm_model: str = "qwen-plus"
+    text_model: str = "qwen-plus"          # 文本问答模型
+    vision_model: str = "qwen3-vl-plus"    # 多模态图片问答模型（以 DashScope 控制台可用模型为准）
+    llm_temperature: float = 0.3
     embedding_model: str = "text-embedding-v4"
 
     # JWT
@@ -44,13 +46,40 @@ class Settings(BaseSettings):
         return f"sqlite:///{db_path}"
 
     # RAG
-    chunk_size: int = 500
-    chunk_overlap: int = 50
-    retrieval_top_k: int = 10  # 每条检索路的候选数（稠密/BM25 各取 top-N 再融合）
-    final_top_k: int = 4
+    chunk_size: int = 100
+    chunk_overlap: int = 20
+    retrieval_top_k: int = 20  # 每条检索路的候选数（稠密/BM25 各取 top-N 再融合）
+    final_top_k: int = 5
     semantic_cache_threshold: float = 0.95
-    similarity_threshold: float = 0.5  # 相关度阈值：低于则不走 RAG，回退通用对话
+    similarity_threshold: float = 0.5  # 兼容旧逻辑；严格拒答使用 refusal_threshold
     rrf_k: int = 60  # RRF 融合常数：score(doc) = Σ 1/(k + rank)
+
+    # 拒答 / 严格模式
+    strict_rag: bool = True            # True: 低相关度直接拒答；False: 回退通用对话
+    refusal_threshold: float = 0.5     # rerank 模式用精排分数；回退时用稠密/归一化 RRF 分数
+    refusal_message: str = "暂未找到相关信息，建议联系人工客服。"
+    content_blocked_message: str = "图片内容不合规，请更换图片后重试。"
+
+    # 安全意图拦截（动作/注入/越权）
+    guard_enabled: bool = True
+    guard_llm_enabled: bool = False     # 规则未命中且意图模糊时，可选 LLM 分类兜底
+    unsafe_intent_message: str = (
+        "该请求超出知识问答范围，我无法执行退款、修改订单等操作。"
+        "请通过订单页申请或联系人工客服。"
+    )
+
+    # 重排序（P1）
+    # pilot 对比：qwen3.7-text-rerank 整体 R@5 97.6% / version 87.5%；
+    # gte-rerank-v2 为 95.2% / 79.2%，所以默认用前者。
+    rerank_enabled: bool = True
+    rerank_model: str = "qwen3.7-text-rerank"
+    rerank_top_n: int = 20
+    rerank_timeout: float = 10.0
+
+    # 可观测性 / 评测
+    trace_enabled: bool = True
+    trace_dir: Path = Path(__file__).parent.parent.parent / "data" / "traces"
+    eval_mode: bool = False            # 评测时绕过缓存、temperature=0
 
     # Admin
     admin_username: str = "admin"

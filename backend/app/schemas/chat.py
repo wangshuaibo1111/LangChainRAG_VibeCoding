@@ -9,7 +9,11 @@ class ChatRequest(BaseModel):
 
 class ChatCitation(BaseModel):
     chunk_id: str
+    document_id: int | None = None
+    chunk_index: int | None = None
     document_name: str
+    version: str | None = None
+    parent_chunk_id: str | None = None
     content_preview: str
     score: float
 
@@ -19,6 +23,8 @@ class ChatResponse(BaseModel):
     message_id: int
     content: str
     citations: list[ChatCitation] = []
+    is_rejected: bool = False
+    reason: str = "ok"
 
 
 class FeedbackRequest(BaseModel):

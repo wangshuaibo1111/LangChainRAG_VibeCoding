@@ -44,13 +44,18 @@ export default function ChatWindow() {
       text,
       images,
       (chunk) => appendStreamContent(chunk),
-      (fullContent, citations) => {
+      (fullContent, citations, meta) => {
         addMessage({
           id: Date.now() + 1,
           conversation_id: currentConversationId,
           role: 'assistant',
           content: fullContent,
           citations,
+          is_rejected: meta.rejected,
+          blocked: meta.blocked,
+          unsafe: meta.unsafe,
+          latency_ms: meta.latency_ms ?? null,
+          token_usage: meta.token_usage ?? null,
           created_at: new Date().toISOString(),
         })
         clearStreamContent()

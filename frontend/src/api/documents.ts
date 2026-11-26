@@ -8,9 +8,22 @@ export interface DocumentItem {
   status: string
   chunk_count: number
   error_message: string | null
+  doc_type?: string
+  version?: string
+  effective_from?: string | null
+  effective_to?: string | null
+  is_active?: boolean
   uploaded_by: number
   created_at: string
   updated_at: string
+}
+
+export interface DocumentMetadata {
+  doc_type?: string
+  version?: string
+  effective_from?: string | null
+  effective_to?: string | null
+  is_active?: boolean
 }
 
 export interface DocumentListResponse {
@@ -40,9 +53,19 @@ export async function getDocuments(
   return data
 }
 
-export async function uploadDocument(file: File): Promise<DocumentItem> {
+export async function uploadDocument(
+  file: File,
+  metadata: DocumentMetadata = {}
+): Promise<DocumentItem> {
   const formData = new FormData()
   formData.append('file', file)
+  if (metadata.doc_type) formData.append('doc_type', metadata.doc_type)
+  if (metadata.version) formData.append('version', metadata.version)
+  if (metadata.effective_from) formData.append('effective_from', metadata.effective_from)
+  if (metadata.effective_to) formData.append('effective_to', metadata.effective_to)
+  if (metadata.is_active !== undefined) {
+    formData.append('is_active', String(metadata.is_active))
+  }
   const { data } = await client.post('/documents/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 120000,

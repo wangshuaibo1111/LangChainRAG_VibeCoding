@@ -1,8 +1,9 @@
 """Document service - upload, parse, chunk, embed pipeline."""
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from sqlalchemy import select, func, delete as sqla_delete
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -11,6 +12,16 @@ from app.utils.file_parser import parse_file
 from app.utils.text_splitter import split_text
 from app.rag.vector_store import add_documents, delete_documents, get_chunk_count
 from app.rag.retriever import invalidate_bm25_cache
+from app.rag.versioning import FAR_FUTURE_TS
+
+
+def _to_ts(value: datetime | None) -> int | None:
+    """Convert a naive/aware datetime to a UTC epoch timestamp."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp())
 
 
 async def upload_document(
@@ -18,6 +29,11 @@ async def upload_document(
     filename: str,
     file_content: bytes,
     user: User,
+    doc_type: str = "general",
+    version: str = "v1",
+    effective_from: datetime | None = None,
+    effective_to: datetime | None = None,
+    is_active: bool = True,
 ) -> Document:
     """Save uploaded file, create DB record, trigger async processing."""
     # Generate unique filename to avoid collisions
@@ -39,6 +55,11 @@ async def upload_document(
         file_size=file_size,
         file_path=str(file_path),
         status=DocumentStatus.pending,
+        doc_type=doc_type,
+        version=version,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        is_active=is_active,
         uploaded_by=user.id,
     )
     db.add(doc)
@@ -66,11 +87,20 @@ async def process_document(db: AsyncSession, document_id: int) -> None:
         doc.status = DocumentStatus.embedding
         await db.flush()
 
+        effective_from_ts = _to_ts(doc.effective_from)
+        effective_to_ts = _to_ts(doc.effective_to)
+        versioned_int = 1 if (doc.effective_from or doc.effective_to) else 0
         metadata_base = {
             "document_id": doc.id,
             "document_name": doc.filename,
             "file_type": doc.file_type,
             "upload_time": doc.created_at.isoformat() if doc.created_at else "",
+            "doc_type": doc.doc_type,
+            "version": doc.version,
+            "effective_from_ts": effective_from_ts if effective_from_ts is not None else 0,
+            "effective_to_ts": effective_to_ts if effective_to_ts is not None else FAR_FUTURE_TS,
+            "is_active_int": 1 if doc.is_active else 0,
+            "versioned_int": versioned_int,
         }
 
         chunks = split_text(text, metadata_base)

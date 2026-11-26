@@ -6,7 +6,8 @@
 
 - 🔐 **用户认证**：注册/登录/JWT/修改密码，管理员权限隔离
 - 📁 **知识库管理**：支持 PDF/Word/Excel/CSV/JSON/Markdown/TXT 上传，自动解析、分块、向量化
-- 🤖 **RAG 智能问答**：混合检索（稠密+稀疏）+ 引用溯源，回答中展示知识库来源
+- 🤖 **RAG 智能问答**：混合检索（稠密+稀疏）+ Cross-Encoder 精排 + 阈值拒答 + 引用溯源，回答中展示知识库来源
+- 🛡️ **安全与治理**：动作/注入意图拦截；文档版本元数据硬过滤，避免新旧政策串答
 - 💬 **多用户多会话**：独立会话管理，历史记录持久化
 - ⚡ **企业级优化**：语义缓存、流式输出、异步文档处理、API 限流
 
@@ -17,7 +18,8 @@
 | 前端 | React 18 + TypeScript + Ant Design 5 + Vite |
 | 后端 | Python FastAPI + LangChain + LangChain Community |
 | 数据库 | SQLite (SQLAlchemy) + ChromaDB (向量存储) |
-| LLM | 阿里云通义千问 (qwen-plus) |
+| LLM | 阿里云通义千问（qwen-plus 文本 / qwen3-vl-plus 多模态） |
+| Rerank | DashScope `qwen3.7-text-rerank`（Cross-Encoder） |
 | Embedding | text-embedding-v4 (1024维) |
 
 ## 快速开始
@@ -92,7 +94,8 @@ langchain-rag/
 │       ├── rag/            # RAG 核心模块
 │       │   ├── embeddings.py   # 向量化
 │       │   ├── vector_store.py # ChromaDB 封装
-│       │   ├── retriever.py    # 混合检索
+│       │   ├── retriever.py    # 混合检索 + hybrid_rerank
+│       │   ├── reranker.py     # DashScope Cross-Encoder 精排
 │       │   └── chain.py        # LCEL RAG Chain
 │       └── utils/           # 工具函数
 └── frontend/
@@ -107,9 +110,12 @@ langchain-rag/
 
 ```
 用户问题
-  ↓ 查询重写（结合历史对话）
-  ↓ 混合检索（ChromaDB 稠密 + BM25 稀疏）
-  ↓ 重排序 & 相似度过滤
+  ↓ 安全意图拦截（动作/角色扮演/注入 → 固定拒答）
+  ↓ 版本意图解析（当前 / 旧版 / 草案 / 指定年份）
+  ↓ 混合检索（ChromaDB 稠密 + BM25 稀疏，均应用版本硬过滤）
+  ↓ RRF 融合
+  ↓ Cross-Encoder 精排（qwen3.7-text-rerank，top20 → top5）
+  ↓ 阈值拒答（低相关度直接返回固定话术，不调用 LLM）
   ↓ Prompt 组装（上下文 + 历史 + 问题）
   ↓ 通义千问生成回答（标注引用来源 [ref:0]）
   ↓ 引用提取 & 返回给前端展示

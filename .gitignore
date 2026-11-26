@@ -35,3 +35,6 @@ data/exports/*
 # OS
 .DS_Store
 Thumbs.db
+
+# Runtime traces (contain user Q&A)
+data/traces/

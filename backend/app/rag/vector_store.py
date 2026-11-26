@@ -77,7 +77,10 @@ def delete_documents(document_id: int) -> None:
 
 
 def search_similar(
-    query: str, top_k: int | None = None, apply_threshold: bool = True
+    query: str,
+    top_k: int | None = None,
+    apply_threshold: bool = True,
+    where: dict | None = None,
 ) -> list[tuple[str, dict, float]]:
     """Search for similar chunks.
 
@@ -85,6 +88,7 @@ def search_similar(
         apply_threshold: 是否过滤相似度低于阈值的 chunk。混合检索时传 False，
             把阈值判定留给 RRF 融合后的上层逻辑（否则纯 BM25 命中的
             chunk 永远进不了候选集）。
+        where: Chroma 元数据过滤条件（版本/生效时间等）。
 
     Returns: list of (content, metadata, similarity_score)
     """
@@ -92,10 +96,14 @@ def search_similar(
     k = top_k or settings.retrieval_top_k
     query_emb = embed_query(query)
 
-    results = collection.query(
-        query_embeddings=[query_emb],
-        n_results=k,
-    )
+    query_kwargs: dict = {
+        "query_embeddings": [query_emb],
+        "n_results": k,
+    }
+    if where:
+        query_kwargs["where"] = where
+
+    results = collection.query(**query_kwargs)
 
     out = []
     if results["ids"] and results["ids"][0]:

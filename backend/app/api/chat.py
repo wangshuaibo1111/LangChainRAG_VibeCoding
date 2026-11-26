@@ -1,11 +1,11 @@
 """Chat API routes with SSE streaming."""
-import asyncio
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models import User, Conversation, Message
@@ -40,7 +40,7 @@ def check_semantic_cache(query: str) -> tuple[str, list[dict]] | None:
             if sim > best_similarity:
                 best_similarity = sim
                 best_match = cached_result
-        if best_similarity >= 0.95 and best_match:
+        if best_similarity >= settings.semantic_cache_threshold and best_match:
             return best_match
     except Exception:
         pass
@@ -123,6 +123,11 @@ async def chat(
                         role="assistant",
                         content=answer,
                         citations=citations,
+                        is_rejected=False,
+                        blocked=False,
+                        unsafe=False,
+                        latency_ms=0,
+                        token_usage={},
                     )
                     bg_db.add(assistant_msg)
                     await bg_db.commit()
@@ -132,12 +137,15 @@ async def chat(
             # Send cached result as single SSE event
             yield f"data: {json.dumps({'type': 'token', 'content': answer}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'citations', 'citations': citations}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'meta', 'rejected': False, 'blocked': False, 'unsafe': False, 'reason': 'cached', 'latency_ms': 0, 'token_usage': {}}, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
             return
 
         # Real-time RAG
         try:
-            answer, citations = await query_rag(request.message, history_text, images=request.images)
+            result = await query_rag(request.message, history_text, images=request.images)
+            latency_ms = (result.trace.get("latency_ms") or {}).get("total")
+            token_usage = result.trace.get("token_usage")
 
             # Save assistant message
             from app.database import async_session_factory as asf
@@ -146,8 +154,13 @@ async def chat(
                     assistant_msg = Message(
                         conversation_id=conversation_id,
                         role="assistant",
-                        content=answer,
-                        citations=citations,
+                        content=result.answer,
+                        citations=result.citations,
+                        is_rejected=result.rejected,
+                        blocked=result.blocked,
+                        unsafe=result.unsafe,
+                        latency_ms=latency_ms,
+                        token_usage=token_usage,
                     )
                     bg_db.add(assistant_msg)
                     await bg_db.commit()
@@ -155,12 +168,15 @@ async def chat(
                     await bg_db.rollback()
 
             # Send the full answer as a single token event
-            yield f"data: {json.dumps({'type': 'token', 'content': answer}, ensure_ascii=False)}\n\n"
-            yield f"data: {json.dumps({'type': 'citations', 'citations': citations}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'token', 'content': result.answer}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'citations', 'citations': result.citations}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'meta', 'rejected': result.rejected, 'blocked': result.blocked, 'unsafe': result.unsafe, 'reason': result.reason, 'latency_ms': latency_ms, 'token_usage': token_usage}, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
 
-            # Cache the result
-            set_semantic_cache(request.message, (answer, citations))
+            # Cache only grounded answers; refusals/blocked content may become
+            # valid after a KB update or a different image.
+            if not result.rejected and not result.blocked:
+                set_semantic_cache(request.message, (result.answer, result.citations))
 
         except Exception as e:
             error_msg = f"抱歉，生成回答时出错：{str(e)}"

@@ -1,13 +1,21 @@
-import client from './client'
 import type { Citation } from './conversations'
 import { getAccessToken } from '../utils/tokenStorage'
+
+export interface ChatMeta {
+  rejected: boolean
+  blocked: boolean
+  unsafe: boolean
+  reason: string
+  latency_ms?: number | null
+  token_usage?: Record<string, number | null> | null
+}
 
 export async function sendMessage(
   conversationId: number,
   message: string,
   images: string[] = [],
   onChunk: (text: string) => void,
-  onDone: (fullContent: string, citations: Citation[]) => void,
+  onDone: (fullContent: string, citations: Citation[], meta: ChatMeta) => void,
   onError: (err: Error) => void
 ): Promise<void> {
   const token = getAccessToken()
@@ -35,6 +43,7 @@ export async function sendMessage(
   const decoder = new TextDecoder()
   let fullContent = ''
   let citations: Citation[] = []
+  let meta: ChatMeta = { rejected: false, blocked: false, unsafe: false, reason: 'ok', latency_ms: null, token_usage: null }
 
   try {
     while (true) {
@@ -55,6 +64,15 @@ export async function sendMessage(
               onChunk(parsed.content)
             } else if (parsed.type === 'citations') {
               citations = parsed.citations
+            } else if (parsed.type === 'meta') {
+              meta = {
+                rejected: Boolean(parsed.rejected),
+                blocked: Boolean(parsed.blocked),
+                unsafe: Boolean(parsed.unsafe),
+                reason: parsed.reason || 'ok',
+                latency_ms: parsed.latency_ms ?? null,
+                token_usage: parsed.token_usage ?? null,
+              }
             }
           } catch {
             fullContent += data
@@ -68,5 +86,5 @@ export async function sendMessage(
     return
   }
 
-  onDone(fullContent, citations)
+  onDone(fullContent, citations, meta)
 }

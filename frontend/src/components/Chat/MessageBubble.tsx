@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Avatar, Typography, Collapse, Button } from 'antd'
+import { Avatar, Typography, Button, Tag } from 'antd'
 import { UserOutlined, RobotOutlined, FileSearchOutlined } from '@ant-design/icons'
 import ReactMarkdown from 'react-markdown'
 import type { MessageItem } from '../../api/conversations'
@@ -41,6 +41,23 @@ export default function MessageBubble({ message }: { message: MessageItem }) {
             <ReactMarkdown>{message.content}</ReactMarkdown>
           )}
         </div>
+
+        {/* Refusal / moderation badges */}
+        {!isUser && message.is_rejected && !message.unsafe && (
+          <Tag color="orange" style={{ marginTop: 8 }}>
+            未在知识库中找到依据
+          </Tag>
+        )}
+        {!isUser && message.unsafe && (
+          <Tag color="red" style={{ marginTop: 8 }}>
+            该请求无法执行
+          </Tag>
+        )}
+        {!isUser && message.blocked && (
+          <Tag color="red" style={{ marginTop: 8 }}>
+            内容不合规
+          </Tag>
+        )}
 
         {/* Citations */}
         {!isUser && message.citations && message.citations.length > 0 && (

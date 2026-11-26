@@ -31,29 +31,48 @@ class TestSettings:
         assert settings.refresh_token_expire_days == 7
 
     def test_chunk_size(self):
-        """Default chunk size should be 500."""
+        """Default chunk size should be 100 (hard benchmark v2)."""
         from app.config import settings
-        assert settings.chunk_size == 500
+        assert settings.chunk_size == 100
 
     def test_chunk_overlap(self):
-        """Default chunk overlap should be 50."""
+        """Default chunk overlap should be 20."""
         from app.config import settings
-        assert settings.chunk_overlap == 50
+        assert settings.chunk_overlap == 20
 
     def test_retrieval_top_k(self):
-        """Default top_k for retrieval should be 10."""
+        """Default candidate pool should be 20 (hard benchmark v2)."""
         from app.config import settings
-        assert settings.retrieval_top_k == 10
+        assert settings.retrieval_top_k == 20
+
+    def test_final_top_k(self):
+        """Final top-k for generation should be 5."""
+        from app.config import settings
+        assert settings.final_top_k == 5
+
+    def test_rerank_defaults(self):
+        """Rerank should be enabled with the pilot-winning model."""
+        from app.config import settings
+        assert settings.rerank_enabled is True
+        assert settings.rerank_model == "qwen3.7-text-rerank"
+        assert settings.rerank_top_n == 20
 
     def test_similarity_threshold(self):
         """Similarity threshold should be reasonable (0-1 range)."""
         from app.config import settings
         assert 0 < settings.similarity_threshold < 1
 
-    def test_llm_model_set(self):
-        """LLM model should be set to a qwen model."""
+    def test_text_and_vision_models_set(self):
+        """Text and vision models should be qwen models."""
         from app.config import settings
-        assert "qwen" in settings.llm_model
+        assert "qwen" in settings.text_model
+        assert "qwen" in settings.vision_model
+
+    def test_strict_rag_defaults(self):
+        """Strict RAG should be enabled with a valid refusal threshold."""
+        from app.config import settings
+        assert settings.strict_rag is True
+        assert 0 < settings.refusal_threshold < 1
 
     def test_embedding_model_set(self):
         """Embedding model should be set."""
